@@ -96,11 +96,12 @@ const configureSession = async (
 };
 
 export const getUserSemData = (): SemData | null => {
-  const semDataString = localStorage.getItem('sealos_sem');
-  if (semDataString) {
-    return JSON.parse(semDataString);
+  try {
+    const semDataString = localStorage.getItem('sealos_sem');
+    return semDataString ? JSON.parse(semDataString) : null;
+  } catch {
+    return null;
   }
-  return null;
 };
 
 export const setUserSemData = (data: SemData): void => {

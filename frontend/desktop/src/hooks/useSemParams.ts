@@ -52,6 +52,7 @@ export function useSemParams(): SemParams {
   if (registrationSource && !semData.channel) {
     const { source, medium, campaign, utm_content, utm_term, landing_page } = registrationSource;
     return {
+      adClickData,
       semData: {
         version: 1,
         channel: source || medium || campaign || 'direct',

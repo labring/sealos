@@ -221,13 +221,19 @@ export async function prepareLandingAttribution(
       return {};
     }
     const consent = consentSchema.safeParse(decode(requestCookie(req, ACQUISITION_COOKIE)));
-    const denied = Boolean(
+    const consentRestricted = Boolean(
       realm &&
         consent.success &&
         consent.data.realm === realm &&
-        consent.data.consent.analytics_storage === 'denied'
+        consent.data.consent.analytics_storage !== 'granted'
     );
-    if (denied) return {};
+    if (consentRestricted) {
+      if (hasRequestCookie(req, LANDING_PENDING_COOKIE))
+        appendCookie(res, clearLandingPendingCookie());
+      return QUERY_KEYS.some((queryKey) => url.searchParams.has(queryKey))
+        ? { redirect: cleanQuery(url) }
+        : {};
+    }
     if (!acquisition) {
       if (hasRequestCookie(req, LANDING_PENDING_COOKIE))
         appendCookie(res, clearLandingPendingCookie());

@@ -263,25 +263,45 @@ describe('server-bound landing attribution', () => {
     expect(cookieValue(value.res, LANDING_PENDING_COOKIE)).toBeUndefined();
   });
 
-  it('requires analytics consent and rejects duplicate or cookie-tossed pending values', async () => {
-    const denied = request('/signin?utm_content=guide&landing_page=%2Fblog%2Fguide', {
-      sealos_acquisition_v1: Buffer.from(
-        JSON.stringify({
-          version: 1,
-          realm: 'china',
-          visitor_id: visitor,
-          consent: {
-            analytics_storage: 'denied',
-            ad_storage: 'denied',
-            ad_user_data: 'denied',
-            ad_personalization: 'denied'
-          }
-        })
-      ).toString('base64url')
-    });
-    expect(await prepareLandingAttribution(denied.req, denied.res)).toEqual({});
-    expect(cookieValue(denied.res, LANDING_PENDING_COOKIE)).toBeUndefined();
+  it.each(['denied', 'unspecified'])(
+    'clears pending attribution and removes client-readable UTM values when consent is %s',
+    async (analyticsStorage) => {
+      const first = request('/signin?utm_content=guide&landing_page=%2Fblog%2Fguide', {
+        sealos_acquisition_v1: acquisition
+      });
+      await prepareLandingAttribution(first.req, first.res);
+      const pending = cookieValue(first.res, LANDING_PENDING_COOKIE)!;
+      const restricted = request(
+        '/signin?invite=ABCD2345&utm_content=guide&landing_page=%2Fblog%2Fguide',
+        {
+          sealos_acquisition_v1: Buffer.from(
+            JSON.stringify({
+              version: 1,
+              realm: 'china',
+              visitor_id: visitor,
+              consent: {
+                analytics_storage: analyticsStorage,
+                ad_storage: 'denied',
+                ad_user_data: 'denied',
+                ad_personalization: 'denied'
+              }
+            })
+          ).toString('base64url'),
+          [LANDING_PENDING_COOKIE]: pending
+        }
+      );
+      expect(await prepareLandingAttribution(restricted.req, restricted.res)).toEqual({
+        redirect: '/signin?invite=ABCD2345'
+      });
+      expect(responseCookies(restricted.res)).toContain(clearLandingPendingCookie());
 
+      const parameterFree = request('/signin', restricted.req.cookies);
+      expect(await prepareLandingAttribution(parameterFree.req, parameterFree.res)).toEqual({});
+      expect(responseCookies(parameterFree.res)).toContain(clearLandingPendingCookie());
+    }
+  );
+
+  it('requires analytics consent and rejects duplicate or cookie-tossed pending values', async () => {
     const first = request('/signin?utm_content=guide&landing_page=%2Fblog%2Fguide', {
       sealos_acquisition_v1: acquisition
     });

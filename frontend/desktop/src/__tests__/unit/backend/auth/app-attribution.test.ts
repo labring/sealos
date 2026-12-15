@@ -360,6 +360,21 @@ describe('stateless App Cookie handoff', () => {
       expect(registrationSourceFromParams({ utm_source: value })).toEqual({ source: value });
     }
   );
+  it.each([
+    '138-2026-12-07',
+    '123-2026-12-07',
+    '20261207-20261208',
+    'v123-20261207',
+    '2026.12.07-1381234',
+    '+86-138-1234-5678',
+    '+2026-12-07'
+  ])('rejects long numeric tokens adjacent to date tags %s', (value) => {
+    for (const field of ['utm_content', 'utm_term'] as const) {
+      expect(analyticsSourceFromParams({ [field]: value })).toBeUndefined();
+    }
+    expect(analyticsSourceFromParams({ landing_page: `/blog/${value}` })).toBeUndefined();
+    expect(registrationSourceFromParams({ utm_source: value })).toBeUndefined();
+  });
   it('uses a host-only HttpOnly request Cookie and expires it on decision', () => {
     const header = analyticsCookieHeader(binding.id, requestToken(), origin);
     expect(header).toContain(

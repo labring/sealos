@@ -80,6 +80,30 @@ describe('sessionConfig', () => {
     }
   });
 
+  it.each(['{', '[invalid'])('ignores corrupted SEM storage %s', (value) => {
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => (key === 'sealos_sem' ? value : null)
+    });
+    try {
+      expect(getUserSemData()).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('ignores unavailable SEM storage', () => {
+    vi.stubGlobal('localStorage', {
+      getItem: () => {
+        throw new Error('storage unavailable');
+      }
+    });
+    try {
+      expect(getUserSemData()).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('persists username and email into session for downstream analytics variables', async () => {
     const productUserTraits = await sessionConfig({
       token: 'region-token',

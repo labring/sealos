@@ -22,6 +22,10 @@ vi.mock('@/utils/oauth2', () => ({
   setPendingOauth2RequestId: vi.fn(),
   setPendingCodeRequestId: vi.fn()
 }));
+import {
+  LANDING_PENDING_COOKIE,
+  clearLandingPendingCookie
+} from '@/services/backend/oauth2/analytics-landing';
 
 import { globalPrisma } from '@/services/backend/db/init';
 import { getCloudConfig } from '@/pages/api/platform/getCloudConfig';
@@ -40,6 +44,9 @@ const config = {
 const request = (invite?: string | string[], cookies: Record<string, string> = {}) => {
   const req = Object.assign(new IncomingMessage(new Socket()), { cookies });
   req.headers = { 'x-forwarded-proto': 'https', 'accept-language': 'zh' };
+  req.headers.cookie = Object.entries(cookies)
+    .map(([name, value]) => `${name}=${value}`)
+    .join('; ');
   const res = new ServerResponse(req);
   const context = {
     req,
@@ -115,6 +122,58 @@ describe('signin invitation SSR', () => {
     expect(result.props.inviteIssue).toBeNull();
     expect(globalPrisma.registrationInviteCode.findUnique).not.toHaveBeenCalled();
     expect(responseCookies(res)).toHaveLength(1);
+  });
+
+  it.each(['denied', 'unspecified'])(
+    'removes attribution query values before rendering when consent is %s',
+    async (analyticsStorage) => {
+      const acquisition = Buffer.from(
+        JSON.stringify({
+          version: 1,
+          realm: 'china',
+          visitor_id: '41781e2d-cf00-4b7c-8712-25aa7e47f2bf',
+          consent: {
+            analytics_storage: analyticsStorage,
+            ad_storage: 'denied',
+            ad_user_data: 'denied',
+            ad_personalization: 'denied'
+          }
+        })
+      ).toString('base64url');
+      const { req, res, context } = request(undefined, {
+        sealos_acquisition_v1: acquisition,
+        [LANDING_PENDING_COOKIE]: 'pending-cookie'
+      });
+      req.url = '/signin?invite=ABCD2345&utm_source=zhihu&utm_content=guide';
+      req.headers.host = 'cloud.sealos.run';
+      context.query = { invite: CODE, utm_source: 'zhihu', utm_content: 'guide' };
+
+      expect(await getServerSideProps(context)).toEqual({
+        redirect: { destination: '/signin?invite=ABCD2345', permanent: false }
+      });
+      expect(responseCookies(res)).toContain(clearLandingPendingCookie());
+    }
+  );
+
+  it('keeps direct campaign attribution in SSR props when no acquisition Cookie exists', async () => {
+    const { req, res, context } = request();
+    req.url = '/signin?utm_source=zhihu&utm_medium=social&utm_content=guide';
+    req.headers.host = 'cloud.sealos.run';
+    context.query = {
+      utm_source: 'zhihu',
+      utm_medium: 'social',
+      utm_content: 'guide'
+    };
+
+    const result = (await getServerSideProps(context)) as { props: any };
+    expect(result.props.initialSemData).toEqual({
+      version: 1,
+      channel: 'zhihu',
+      additionalInfo: { searchEngine: 'social', utm_content: 'guide' }
+    });
+    expect(responseCookies(res).some((cookie) => cookie.includes('sealos_app_attr_pending'))).toBe(
+      false
+    );
   });
 
   it('preserves the first accepted invite on refresh or a later link', async () => {

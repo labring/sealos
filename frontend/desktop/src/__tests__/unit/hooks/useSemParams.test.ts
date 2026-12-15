@@ -18,6 +18,7 @@ describe('registration UTM parameters', () => {
       landing_page: '/blog/deepseek-guide'
     };
     expect(useSemParams()).toEqual({
+      adClickData: undefined,
       semData: {
         version: 1,
         channel: 'zhihu',
@@ -30,6 +31,24 @@ describe('registration UTM parameters', () => {
           landing_page: '/blog/deepseek-guide'
         }
       }
+    });
+  });
+
+  it.each([
+    ['msclkid', 'Bing'],
+    ['bd_vid', 'Baidu']
+  ])('preserves %s ad click data alongside website UTM attribution', (key, source) => {
+    router.query = {
+      [key]: 'click-id',
+      utm_source: 'zhihu',
+      utm_medium: 'social',
+      utm_content: 'guide'
+    };
+    const result = useSemParams();
+    expect(result.adClickData).toMatchObject({ source, clickId: 'click-id' });
+    expect(result.semData).toMatchObject({
+      channel: 'zhihu',
+      additionalInfo: { utm_content: 'guide' }
     });
   });
 

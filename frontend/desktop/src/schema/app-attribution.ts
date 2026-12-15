@@ -23,17 +23,16 @@ const safeUrl = z
       return false;
     }
   });
-const explicitDate = (value: string) =>
-  /(?:^|[^\p{L}\d])(?:19|20)\d{2}(?:(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])|([-/.])(?:0[1-9]|1[0-2])\1(?:0[1-9]|[12]\d|3[01]))(?:$|[^\p{L}\d])/u.test(
-    value
-  );
+const ISO_DATE_TOKEN =
+  /^(?:19|20)\d{2}(?:(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])|([-/.])(?:0[1-9]|1[0-2])\1(?:0[1-9]|[12]\d|3[01]))$/;
 const versionTag = /(^|[^\p{L}\d])[\p{L}]+\d{1,2}(?=$|[^\p{L}\d])/gu;
 const longDigitToken = /\+?\d(?:[\s._/,+-]*\d)*/g;
 const hasLongDigitToken = (value: string) => {
   const normalized = value.replace(versionTag, '$1 ');
   return Array.from(normalized.matchAll(longDigitToken)).some((match) => {
-    if (match[0].replace(/\D/g, '').length < 7) return false;
-    return !explicitDate(match[0]);
+    const digitCount = match[0].replace(/\D/g, '').length;
+    if (digitCount < 7) return false;
+    return !(digitCount === 8 && !match[0].startsWith('+') && ISO_DATE_TOKEN.test(match[0]));
   });
 };
 const marketingLabel = z
