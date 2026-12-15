@@ -86,7 +86,12 @@ export const OAuth2TokenSuccessResponseSchema = z.object({
   refresh_token: z.string().min(1),
   token_type: z.literal('Bearer'),
   expires_in: z.number().int().positive(),
-  analytics_context: AppAnalyticsContextSchema.optional()
+  analytics_context: AppAnalyticsContextSchema.optional(),
+  first_use: z
+    .object({
+      account_age_days: z.number().int().nonnegative().max(36500)
+    })
+    .optional()
 });
 
 export const OAuth2ErrorCodeSchema = z.enum([

@@ -90,7 +90,7 @@ describe('signin invitation SSR', () => {
       return {} as any;
     });
 
-    const result = await getServerSideProps(context);
+    const result = (await getServerSideProps(context)) as { props: any };
 
     expect(getCloudConfig).toHaveBeenCalledOnce();
     expect(result.props.inviteIssue).toBeNull();
@@ -111,7 +111,7 @@ describe('signin invitation SSR', () => {
 
   it('keeps ordinary signin free of invite lookups', async () => {
     const { context, res } = request();
-    const result = await getServerSideProps(context);
+    const result = (await getServerSideProps(context)) as { props: any };
     expect(result.props.inviteIssue).toBeNull();
     expect(globalPrisma.registrationInviteCode.findUnique).not.toHaveBeenCalled();
     expect(responseCookies(res)).toHaveLength(1);
@@ -119,7 +119,7 @@ describe('signin invitation SSR', () => {
 
   it('preserves the first accepted invite on refresh or a later link', async () => {
     const { context, res } = request(CODE, { sealos_invite: 'FIRST234' });
-    const result = await getServerSideProps(context);
+    const result = (await getServerSideProps(context)) as { props: any };
     expect(result.props.inviteIssue).toBeNull();
     expect(globalPrisma.registrationInviteCode.findUnique).not.toHaveBeenCalled();
     expect(responseCookies(res).some((cookie) => cookie.startsWith('sealos_invite='))).toBe(false);
@@ -137,7 +137,7 @@ describe('signin invitation SSR', () => {
       if (reason === 'missing_inviter')
         vi.mocked(globalPrisma.user.findUnique).mockResolvedValue(null);
       const { context, res } = request(CODE);
-      const result = await getServerSideProps(context);
+      const result = (await getServerSideProps(context)) as { props: any };
       expect(result.props.inviteIssue).toBe(reason === 'disabled' ? 'disabled' : 'not_found');
       expect(responseCookies(res).some((cookie) => cookie.startsWith('sealos_invite='))).toBe(
         false
@@ -147,7 +147,7 @@ describe('signin invitation SSR', () => {
 
   it('rejects repeated query values without querying the database', async () => {
     const { context } = request([CODE, 'SECOND23']);
-    const result = await getServerSideProps(context);
+    const result = (await getServerSideProps(context)) as { props: any };
     expect(result.props.inviteIssue).toBe('not_found');
     expect(globalPrisma.registrationInviteCode.findUnique).not.toHaveBeenCalled();
   });
@@ -161,7 +161,7 @@ describe('signin invitation SSR', () => {
       return config.cloud;
     });
     const { context, res } = request(CODE);
-    const result = await getServerSideProps(context);
+    const result = (await getServerSideProps(context)) as { props: any };
     expect(result.props.inviteIssue).toBe('unavailable');
     expect(globalPrisma.registrationInviteCode.findUnique).not.toHaveBeenCalled();
     expect(responseCookies(res).some((cookie) => cookie.startsWith('sealos_invite='))).toBe(false);
@@ -176,7 +176,7 @@ describe('signin invitation SSR', () => {
       return config.cloud;
     });
     const { context, res } = request(CODE);
-    const result = await getServerSideProps(context);
+    const result = (await getServerSideProps(context)) as { props: any };
     expect(result.props.inviteIssue).toBe('unavailable');
     expect(globalPrisma.registrationInviteCode.findUnique).not.toHaveBeenCalled();
     expect(responseCookies(res).some((cookie) => cookie.startsWith('sealos_invite='))).toBe(false);
@@ -193,13 +193,13 @@ describe('signin invitation SSR', () => {
           new Error('database unavailable')
         );
       const failed = request(CODE);
-      const failedResult = await getServerSideProps(failed.context);
+      const failedResult = (await getServerSideProps(failed.context)) as { props: any };
       expect(failedResult.props.inviteIssue).toBe('error');
       expect(
         responseCookies(failed.res).some((cookie) => cookie.startsWith('sealos_invite='))
       ).toBe(false);
       const retried = request(CODE);
-      const retriedResult = await getServerSideProps(retried.context);
+      const retriedResult = (await getServerSideProps(retried.context)) as { props: any };
       expect(retriedResult.props.inviteIssue).toBeNull();
       expect(responseCookies(retried.res)).toContainEqual(
         expect.stringContaining(`sealos_invite=${CODE};`)

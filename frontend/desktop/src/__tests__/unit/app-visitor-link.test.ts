@@ -90,11 +90,26 @@ it.each(['http://usw-1.sealos.io', 'https://www.sealos.io', 'https://sealos.io.a
 );
 it('domestic Web links using raw UID and existing Rybbit', async () => {
   const web = environment('china');
-  await trackWebVisitorLink({ ...context, realm: 'china' });
+  await trackWebVisitorLink({
+    ...context,
+    realm: 'china',
+    source: {
+      ...context.source,
+      utm_content: 'deploy-guide',
+      utm_term: 'deepseek',
+      landing_page: '/blog/deploy-guide'
+    }
+  });
   expect(web.rybbit.identify).toHaveBeenCalledWith(uid);
   expect(web.rybbit.event).toHaveBeenCalledWith(
     'web_visitor_linked',
-    expect.objectContaining({ visitor_id: visitor, product_user_id: uid })
+    expect.objectContaining({
+      visitor_id: visitor,
+      product_user_id: uid,
+      acquisition_utm_content: 'deploy-guide',
+      acquisition_utm_term: 'deepseek',
+      acquisition_landing_page: '/blog/deploy-guide'
+    })
   );
   expect(web.dataLayer).toHaveLength(0);
 });

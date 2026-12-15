@@ -79,12 +79,13 @@ export const filterPhoneVerifyParams = (
 export const filterEmailVerifyParams = (
   req: NextApiRequest,
   res: NextApiResponse,
-  next: (data: { email: string; code: string; challengeId: string }) => void
+  next: (data: { email: string; code: string; challengeId: string; semData?: SemData }) => void
 ) =>
   filterEmailParams(req, res, async (data) => {
-    const { code, challengeId } = req.body as {
+    const { code, challengeId, semData } = req.body as {
       code?: string;
       challengeId?: string;
+      semData?: SemData;
     };
     const parsedCode = verificationCodeSchema.safeParse(code);
     const parsedChallengeId = z.string().uuid().safeParse(challengeId);
@@ -97,7 +98,8 @@ export const filterEmailVerifyParams = (
       next({
         ...data,
         code: parsedCode.data,
-        challengeId: parsedChallengeId.data
+        challengeId: parsedChallengeId.data,
+        semData
       })
     );
   });

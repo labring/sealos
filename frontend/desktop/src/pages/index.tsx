@@ -39,6 +39,7 @@ import { useRouter } from 'next/router';
 import Script from 'next/script';
 import { createContext, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import 'react-contexify/dist/ReactContexify.css';
+import { prepareLandingAttribution } from '@/services/backend/oauth2/analytics-landing';
 
 const destination = '/signin';
 
@@ -70,7 +71,13 @@ type InitialOpenAppIntent = {
   value: string;
 };
 
-export default function Home({ sealos_cloud_domain }: { sealos_cloud_domain: string }) {
+export default function Home({
+  sealos_cloud_domain,
+  initialSemData = null
+}: {
+  sealos_cloud_domain: string;
+  initialSemData?: SemData | null;
+}) {
   const router = useRouter();
   const { firstUse, setFirstUse, isUserLogin, setGuestSession, setSessionProp } = useSessionStore();
   const { colorMode, toggleColorMode } = useColorMode();
@@ -543,10 +550,8 @@ export default function Home({ sealos_cloud_domain }: { sealos_cloud_domain: str
       setAdClickData(adClickData);
     }
 
-    if (semData) {
-      setUserSemData(semData);
-    }
-  });
+    if (semData || initialSemData) setUserSemData(semData || initialSemData!);
+  }, [semData, initialSemData]);
 
   // handle workspaceInvite
   useEffect(() => {
@@ -640,6 +645,10 @@ export default function Home({ sealos_cloud_domain }: { sealos_cloud_domain: str
 
 export async function getServerSideProps({ req, res, locales }: any) {
   const local = ensureLocaleCookie({ req, res, defaultLocale: 'en' });
+  const landing = await prepareLandingAttribution(req, res);
+  if (landing.redirect) {
+    return { redirect: { destination: landing.redirect, permanent: false } };
+  }
 
   const sealos_cloud_domain = global.AppConfig?.cloud.domain || 'cloud.sealos.io';
   return {
@@ -650,7 +659,8 @@ export async function getServerSideProps({ req, res, locales }: any) {
         null,
         locales || []
       )),
-      sealos_cloud_domain
+      sealos_cloud_domain,
+      initialSemData: landing.semData ?? null
     }
   };
 }

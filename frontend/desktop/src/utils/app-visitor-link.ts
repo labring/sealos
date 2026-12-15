@@ -77,6 +77,9 @@ export async function trackWebVisitorLink(value: unknown): Promise<void> {
   for (const key of ['source', 'medium', 'campaign'] as const) {
     if (context.source?.[key]) properties[`acquisition_${key}`] = context.source[key]!;
   }
+  for (const key of ['utm_content', 'utm_term', 'landing_page'] as const) {
+    if (context.source?.[key]) properties[`acquisition_${key}`] = context.source[key]!;
+  }
   if (context.realm === 'global') {
     window.dataLayer = window.dataLayer || [];
     // gtag's command queue uses Arguments, not a plain array/object. Keep the browser's CID.

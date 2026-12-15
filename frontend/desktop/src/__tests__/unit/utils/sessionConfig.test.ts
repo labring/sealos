@@ -22,7 +22,7 @@ vi.mock('@/stores/session', () => ({
 
 import { UserInfo, getPlanInfo } from '@/api/auth';
 import { jwtDecode } from 'jwt-decode';
-import { sessionConfig } from '@/utils/sessionConfig';
+import { getUserSemData, sessionConfig, setUserSemData } from '@/utils/sessionConfig';
 
 describe('sessionConfig', () => {
   beforeEach(() => {
@@ -60,6 +60,24 @@ describe('sessionConfig', () => {
         subscription: { planName: 'pro' }
       }
     } as any);
+  });
+
+  it('persists bounded registration SEM metadata for email verification', () => {
+    const storage = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => storage.get(key) || null,
+      setItem: (key: string, value: string) => storage.set(key, value)
+    });
+    try {
+      const semData = {
+        channel: 'zhihu',
+        additionalInfo: { searchEngine: 'social', utm_content: 'deepseek-guide' }
+      };
+      setUserSemData(semData);
+      expect(getUserSemData()).toEqual(semData);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('persists username and email into session for downstream analytics variables', async () => {

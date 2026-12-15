@@ -13,7 +13,7 @@ export default ErrorHandler(async function handler(req: NextApiRequest, res: Nex
     if (!enableEmailSms()) {
       throw new Error('SMS is not enabled');
     }
-    await filterEmailVerifyParams(req, res, async ({ email, code, challengeId }) => {
+    await filterEmailVerifyParams(req, res, async ({ email, code, challengeId, semData }) => {
       await verifyCodeGuard(
         email,
         code,
@@ -26,7 +26,8 @@ export default ErrorHandler(async function handler(req: NextApiRequest, res: Nex
             avatar_url: '',
             providerId: email,
             name: email,
-            providerType: 'EMAIL'
+            providerType: 'EMAIL',
+            semData
           })(req, res)
       );
     });

@@ -4,7 +4,7 @@ import useSessionStore from '@/stores/session';
 import { useSigninFormStore } from '@/stores/signinForm';
 import { ApiResp } from '@/types';
 import { gtmLoginSuccess } from '@/utils/gtm';
-import { loginSessionConfig } from '@/utils/sessionConfig';
+import { getUserSemData, loginSessionConfig } from '@/utils/sessionConfig';
 import { consumePendingOauth2RedirectPath } from '@/utils/oauth2';
 import { useGuideModalStore } from '@/stores/guideModal';
 import {
@@ -102,7 +102,8 @@ export function EmailCheckForm({ isModal = false, onBack }: EmailCheckFormProps)
       request.post<any, ApiResp<{ token: string; needInit: boolean }>>('/api/auth/email/verify', {
         id: data.id,
         code: data.code,
-        challengeId
+        challengeId,
+        semData: getUserSemData() ?? undefined
       }),
     async onSuccess(result) {
       const oauth2RedirectPath = consumePendingOauth2RedirectPath();

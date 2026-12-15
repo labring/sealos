@@ -191,6 +191,7 @@ describe('oauth2 service', () => {
     expect(result.refresh_token).toBe('mock-refresh-token');
     expect(result.token_type).toBe('Bearer');
     expect(result.expires_in).toBeGreaterThan(0);
+    expect(result).not.toHaveProperty('first_use');
   });
 
   it('returns expired_token when device code has already been consumed', async () => {

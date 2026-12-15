@@ -20,11 +20,15 @@ import SigninInviteNotice from '@/components/v2/SigninInviteNotice';
 import { useSemParams } from '@/hooks/useSemParams';
 import { setAdClickData, setUserSemData } from '@/utils/sessionConfig';
 import { setPendingOauth2RequestId, setPendingCodeRequestId } from '@/utils/oauth2';
+import { prepareLandingAttribution } from '@/services/backend/oauth2/analytics-landing';
+import type { SemData } from '@/types/sem';
 
 export default function SigninPage({
-  inviteIssue = null
+  inviteIssue = null,
+  initialSemData = null
 }: {
   inviteIssue?: SigninInviteIssue | null;
+  initialSemData?: SemData | null;
 }) {
   const { layoutConfig, authConfig } = useConfigStore();
   const { setCaptchaIsLoad } = useScriptStore();
@@ -37,10 +41,8 @@ export default function SigninPage({
       setAdClickData(adClickData);
     }
 
-    if (semData) {
-      setUserSemData(semData);
-    }
-  });
+    if (semData || initialSemData) setUserSemData(semData || initialSemData!);
+  }, [semData, initialSemData]);
 
   useEffect(() => {
     if (!router.isReady) return;
@@ -94,10 +96,15 @@ export async function getServerSideProps({ req, res, query, locales }: GetServer
   res.setHeader('Cache-Control', 'private, no-store');
   const local = ensureLocaleCookie({ req, res, defaultLocale: 'en' });
   const inviteIssue = await prepareInviteForSignin({ req, res, invite: query.invite });
+  const landing = await prepareLandingAttribution(req, res);
+  if (landing.redirect) {
+    return { redirect: { destination: landing.redirect, permanent: false } };
+  }
 
   const queryClient = new QueryClient();
   const props = {
     inviteIssue,
+    initialSemData: landing.semData ?? null,
     ...(await serverSideTranslations(local, undefined, null, locales || [])),
     dehydratedState: dehydrate(queryClient)
   };

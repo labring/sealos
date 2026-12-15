@@ -21,11 +21,38 @@ import { trackSignUp } from './tracking';
 import { emit } from 'process';
 import { addOauthProvider } from './svc/bindProvider';
 import { AdClickData } from '@/types/adClick';
+import { registrationSourceFromParams } from '@/schema/app-attribution';
 
 type TransactionClient = Omit<
   PrismaClient,
   '$connect' | '$disconnect' | '$on' | '$transaction' | '$use' | '$extends'
 >;
+
+const boundedSemData = (semData?: SemData): SemData | undefined => {
+  if (!semData || typeof semData !== 'object') return;
+  const source = registrationSourceFromParams({
+    utm_source: semData.channel,
+    utm_medium: semData.additionalInfo?.searchEngine,
+    utm_campaign: semData.additionalInfo?.campaign,
+    utm_content: semData.additionalInfo?.utm_content,
+    utm_term:
+      semData.additionalInfo?.utm_term ||
+      (semData.version === 1 ? undefined : semData.additionalInfo?.semKeyword),
+    landing_page: semData.additionalInfo?.landing_page
+  });
+  if (!source) return;
+  return {
+    ...(semData.version === 1 ? { version: 1 as const } : {}),
+    channel: source.source || source.medium || source.campaign || 'direct',
+    additionalInfo: {
+      ...(source.medium ? { searchEngine: source.medium } : {}),
+      ...(source.campaign ? { campaign: source.campaign } : {}),
+      ...(source.utm_term ? { semKeyword: source.utm_term } : {}),
+      ...(source.utm_content ? { utm_content: source.utm_content } : {}),
+      ...(source.landing_page ? { landing_page: source.landing_page } : {})
+    }
+  };
+};
 
 async function signIn({ provider, id }: { provider: ProviderType; id: string }) {
   const userProvider = await globalPrisma.oauthProvider.findUnique({
@@ -166,12 +193,13 @@ async function signUp({
       // attribution stays atomic with account creation
       await attachRegistrationInTransaction(tx, user.uid, registration);
 
-      if (semData?.channel) {
+      const boundedSem = boundedSemData(semData);
+      if (boundedSem?.channel) {
         await tx.userSemChannel.create({
           data: {
             userUid: user.uid,
-            channel: semData.channel,
-            additionalInfo: semData.additionalInfo
+            channel: boundedSem.channel,
+            additionalInfo: boundedSem.additionalInfo
           }
         });
       }
@@ -238,12 +266,13 @@ async function signUpWithEmail({
       // Write registration source and invite referral in the same transaction so
       // attribution stays atomic with account creation
       await attachRegistrationInTransaction(tx, user.uid, registration);
-      if (semData?.channel) {
+      const boundedSem = boundedSemData(semData);
+      if (boundedSem?.channel) {
         await tx.userSemChannel.create({
           data: {
             userUid: user.uid,
-            channel: semData.channel,
-            additionalInfo: semData.additionalInfo
+            channel: boundedSem.channel,
+            additionalInfo: boundedSem.additionalInfo
           }
         });
       }
@@ -305,12 +334,13 @@ export async function signUpByPassword({
       // attribution stays atomic with account creation
       await attachRegistrationInTransaction(tx, user.uid, registration);
 
-      if (semData?.channel) {
+      const boundedSem = boundedSemData(semData);
+      if (boundedSem?.channel) {
         await tx.userSemChannel.create({
           data: {
             userUid: user.uid,
-            channel: semData.channel,
-            additionalInfo: semData.additionalInfo
+            channel: boundedSem.channel,
+            additionalInfo: boundedSem.additionalInfo
           }
         });
       }

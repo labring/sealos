@@ -10,10 +10,16 @@ import {
   analyticsCookieHeader,
   beginAnalyticsHandoff
 } from '@/services/backend/oauth2/analytics-cookie';
+import {
+  clearLandingPendingCookie,
+  LANDING_PENDING_COOKIE
+} from '@/services/backend/oauth2/analytics-landing';
+import { codeRequestCookie } from '@/services/backend/oauth2/code-http';
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   return codeResponse(res, async () => {
     if (req.method !== 'GET') return res.status(405).end();
+    res.setHeader('Set-Cookie', [clearLandingPendingCookie()]);
     await limitCodeHttp(req);
     const params = codeParameters(req.query);
     const result = await beginCodeAuthorization(params);
@@ -29,10 +35,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       params,
       result.requestId,
       req.cookies[ACQUISITION_COOKIE],
-      codeOrigin()
+      codeOrigin(),
+      codeRequestCookie(req, LANDING_PENDING_COOKIE)
     );
     if (analytics) cookies.push(analyticsCookieHeader(result.requestId, analytics, codeOrigin()));
-    res.setHeader('Set-Cookie', cookies);
+    const existing = res.getHeader('Set-Cookie');
+    res.setHeader('Set-Cookie', [
+      ...(Array.isArray(existing) ? existing : existing ? [String(existing)] : []),
+      ...cookies
+    ]);
     return res.redirect(302, `/oauth2/code?request_id=${result.requestId}`);
   });
 }

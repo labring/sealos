@@ -3,7 +3,11 @@ import { Prisma } from 'prisma/global/generated/client';
 import { globalPrisma } from '../db/init';
 import { generateOAuth2AccessToken } from '../auth';
 import { OAuth2HttpError } from './errors';
-import { approveAnalyticsHandoff, redeemAnalyticsHandoff } from './analytics-cookie';
+import {
+  approveAnalyticsHandoff,
+  isOfficialAnalyticsClient,
+  redeemAnalyticsHandoff
+} from './analytics-cookie';
 
 export const CODE_REFRESH_PREFIX = 'sc_rt_';
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
@@ -256,7 +260,7 @@ export const exchangeAuthorizationCode = async (params: Record<string, string>) 
   if (!params.code || !params.redirect_uri || !params.code_verifier)
     throw new OAuth2HttpError(400, 'invalid_request');
   if (!/^[A-Za-z0-9._~-]{43,128}$/.test(params.code_verifier)) fail();
-  return transaction(async (db) => {
+  const exchanged = await transaction(async (db) => {
     const request = await db.oAuthAuthorizationRequest.findUnique({
       where: { codeHash: hash(params.code) }
     });
@@ -296,10 +300,51 @@ export const exchangeAuthorizationCode = async (params: Record<string, string>) 
       codeOrigin()
     );
     return {
-      ...tokenResponse(user, client.clientId, refresh),
-      ...(attribution ? { analytics_context: attribution } : {})
+      user,
+      response: {
+        ...tokenResponse(user, client.clientId, refresh),
+        ...(attribution ? { analytics_context: attribution } : {})
+      }
     };
   });
+  const firstUse = isOfficialAnalyticsClient(client.clientId)
+    ? await claimAuthorizationCodeFirstUse(exchanged.user)
+    : undefined;
+  return {
+    ...exchanged.response,
+    ...(firstUse ? { first_use: firstUse } : {})
+  };
+};
+
+const claimAuthorizationCodeFirstUse = async (user: {
+  uid: string;
+  createdAt: Date;
+}): Promise<{ account_age_days: number } | undefined> => {
+  try {
+    const claimed = await globalPrisma.$transaction(async (db) =>
+      db.$queryRaw<Array<{ userUid: string }>>(Prisma.sql`
+        INSERT INTO "DesktopLoginRecord" ("userUid", "firstSeenAt", "lastSeenAt", "authSource", "updatedAt")
+        VALUES (
+          ${user.uid}::UUID,
+          CURRENT_TIMESTAMP,
+          CURRENT_TIMESTAMP,
+          'oauth2_first_use',
+          CURRENT_TIMESTAMP
+        )
+        ON CONFLICT ("userUid") DO NOTHING
+        RETURNING "userUid"
+      `)
+    );
+    if (claimed.length !== 1) return undefined;
+    return {
+      account_age_days: Math.min(
+        36500,
+        Math.max(0, Math.floor((Date.now() - user.createdAt.getTime()) / 86_400_000))
+      )
+    };
+  } catch {
+    return undefined;
+  }
 };
 export const refreshCodeToken = async (params: Record<string, string>) => {
   ensureCodeEnabled(false);

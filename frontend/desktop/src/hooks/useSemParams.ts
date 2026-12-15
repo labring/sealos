@@ -1,6 +1,7 @@
 import { AdClickData } from '@/types/adClick';
 import { SemData } from '@/types/sem';
 import { useRouter } from 'next/router';
+import { registrationSourceFromParams } from '@/schema/app-attribution';
 
 type SemParams = {
   adClickData?: AdClickData;
@@ -45,6 +46,24 @@ export function useSemParams(): SemParams {
   }
   if (k) {
     semData.additionalInfo.semKeyword = k as string;
+  }
+
+  const registrationSource = registrationSourceFromParams(router.query);
+  if (registrationSource && !semData.channel) {
+    const { source, medium, campaign, utm_content, utm_term, landing_page } = registrationSource;
+    return {
+      semData: {
+        version: 1,
+        channel: source || medium || campaign || 'direct',
+        additionalInfo: {
+          ...(medium ? { searchEngine: medium } : {}),
+          ...(campaign ? { campaign } : {}),
+          ...(utm_content ? { utm_content } : {}),
+          ...(utm_term ? { semKeyword: utm_term, utm_term } : {}),
+          ...(landing_page ? { landing_page } : {})
+        }
+      }
+    };
   }
 
   return {

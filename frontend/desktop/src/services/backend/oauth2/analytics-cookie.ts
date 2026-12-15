@@ -4,12 +4,15 @@ import { z } from 'zod';
 import {
   AcquisitionSchema,
   AppAnalyticsContextSchema,
+  analyticsSourceFromParams,
   readAcquisitionCookie
 } from '@/schema/app-attribution';
+import { LANDING_PENDING_COOKIE, pendingLandingSource } from './analytics-landing';
 
 const ISSUER = 'sealos-desktop-analytics';
 const AUDIENCE = 'sealos-app-analytics-handoff';
 const clients = new Set(['sealos-io', 'sealox-desktop-bja']);
+export const isOfficialAnalyticsClient = (clientId: string) => clients.has(clientId);
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 export const analyticsCookieName = (id: string) => `sealos_app_attr_${id}`;
 export const analyticsCookieHeader = (id: string, token: string, origin: string) =>
@@ -69,7 +72,8 @@ export function beginAnalyticsHandoff(
   params: Record<string, string>,
   requestId: string,
   cookie: unknown,
-  origin: string
+  origin: string,
+  landingCookie?: string
 ): string | undefined {
   try {
     const realm = analyticsRealm(origin),
@@ -78,6 +82,19 @@ export function beginAnalyticsHandoff(
       return;
     const context = readAcquisitionCookie(cookie, realm);
     if (!context) return;
+    const source = analyticsSourceFromParams(params);
+    const landingSource = pendingLandingSource(landingCookie, origin, context);
+    const contextSource = {
+      ...context.source,
+      ...source,
+      ...(landingSource
+        ? {
+            utm_content: landingSource.utm_content,
+            utm_term: landingSource.utm_term,
+            landing_page: landingSource.landing_page
+          }
+        : {})
+    };
     const installation = AppAnalyticsContextSchema.shape.installation_id.safeParse(
       params.analytics_installation_id
     );
@@ -93,7 +110,8 @@ export function beginAnalyticsHandoff(
           version: context.version,
           realm: context.realm,
           visitor_id: context.visitor_id,
-          consent: context.consent
+          consent: context.consent,
+          ...(Object.values(contextSource).some(Boolean) ? { source: contextSource } : {})
         }
       },
       key,
@@ -125,6 +143,16 @@ export function approveAnalyticsHandoff(
       return;
     const context = AppAnalyticsContextSchema.parse({
       ...current,
+      source: {
+        ...current.source,
+        ...(pending.context.source?.utm_content
+          ? { utm_content: pending.context.source.utm_content }
+          : {}),
+        ...(pending.context.source?.utm_term ? { utm_term: pending.context.source.utm_term } : {}),
+        ...(pending.context.source?.landing_page
+          ? { landing_page: pending.context.source.landing_page }
+          : {})
+      },
       subject_id: userUid,
       installation_id: pending.installation_id
     });
@@ -135,7 +163,7 @@ export function approveAnalyticsHandoff(
         client_id: binding.clientId,
         state_hash: hash(binding.state),
         installation_id: pending.installation_id,
-        context: current,
+        context,
         sub: userUid
       },
       key,

@@ -11,6 +11,16 @@ import {
 } from './authorization-code';
 import { resolveOAuth2AuthUser } from './auth';
 
+export const codeRequestCookie = (req: NextApiRequest, name: string): string | undefined => {
+  const header = req.headers.cookie;
+  if (typeof header !== 'string') return req.cookies?.[name];
+  const matches = header
+    .split(';')
+    .map((part) => part.trim())
+    .filter((part) => part.startsWith(`${name}=`));
+  return matches.length === 1 ? req.cookies?.[name] : undefined;
+};
+
 export const codeParameters = (input: unknown): Record<string, string> => {
   let entries: [string, unknown][];
   if (typeof input === 'string') entries = [...new URLSearchParams(input).entries()];

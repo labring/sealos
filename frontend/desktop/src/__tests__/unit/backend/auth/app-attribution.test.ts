@@ -8,6 +8,7 @@ import {
   redeemAnalyticsHandoff
 } from '@/services/backend/oauth2/analytics-cookie';
 import { OAuth2TokenSuccessResponseSchema } from '@/schema/oauth2';
+import { analyticsSourceFromParams, registrationSourceFromParams } from '@/schema/app-attribution';
 
 const uid = 'b7fa951a-1683-4a43-82f0-a6e1089f96ea';
 const visitor = '41781e2d-cf00-4b7c-8712-25aa7e47f2bf';
@@ -32,7 +33,6 @@ const data = {
   source: {
     source: 'google',
     campaign: 'developers',
-    landing_page: 'https://sealos.io/download',
     timestamp: '2026-10-29T10:00:00.000Z'
   }
 };
@@ -141,7 +141,7 @@ describe('stateless App Cookie handoff', () => {
     cookie({ ...data, version: 2 }),
     cookie({ ...data, visitor_id: 'a@example.com' }),
     cookie({ ...data, consent: { ...data.consent, analytics_storage: 'denied' } }),
-    cookie({ ...data, source: { landing_page: 'https://example.com/?email=secret' } }),
+    cookie({ ...data, source: { landing_page: 'https://example.com/download' } }),
     cookie({ ...data, source: { landing_page: 'https://user:pass@example.com/' } }),
     cookie({ ...data, sea_attr: 'a'.repeat(513) }),
     cookie({ ...data, extra: 'x'.repeat(1800) })
@@ -162,6 +162,21 @@ describe('stateless App Cookie handoff', () => {
       readAcquisitionCookie(cookie({ ...data, consent: granted, sea_attr: 'YWJj' }), 'global')
         ?.sea_attr
     ).toBe('YWJj');
+  });
+  it('never trusts supplemental attribution from the shared Domain Cookie', () => {
+    const raw = cookie({
+      ...data,
+      source: {
+        ...data.source,
+        utm_content: 'forged-content',
+        utm_term: 'forged-term',
+        landing_page: '/forged-path'
+      }
+    });
+    expect(readAcquisitionCookie(raw, 'global')?.source).toEqual(data.source);
+    const request = beginAnalyticsHandoff(params, binding.id, raw, origin)!;
+    const approved = approveAnalyticsHandoff(request, binding, uid, raw, origin)!;
+    expect(approved.context.source).toEqual(data.source);
   });
   it('rechecks current Cookie at approval, so withdrawal cannot revive the snapshot', () => {
     const token = requestToken();
@@ -226,11 +241,125 @@ describe('stateless App Cookie handoff', () => {
       token_type: 'Bearer',
       expires_in: 3600,
       analytics_context: receipt().context,
+      first_use: { account_age_days: 3 },
       analytics_token: receipt().token
     });
     expect(response.analytics_context?.subject_id).toBe(uid);
+    expect(response.first_use).toEqual({ account_age_days: 3 });
     expect(response).not.toHaveProperty('analytics_token');
   });
+  it('carries only bounded supplemental attribution from authorize parameters', () => {
+    expect(
+      analyticsSourceFromParams({
+        utm_content: 'deploy-deepseek-guide',
+        utm_term: 'deepseek',
+        landing_page: '/blog/deploy-deepseek-guide',
+        utm_source: 'ignored-here'
+      })
+    ).toEqual({
+      utm_content: 'deploy-deepseek-guide',
+      utm_term: 'deepseek',
+      landing_page: '/blog/deploy-deepseek-guide'
+    });
+    expect(
+      analyticsSourceFromParams({
+        utm_content: 'user@example.com',
+        utm_term: '1234567890',
+        landing_page: 'https://example.com/private'
+      })
+    ).toBeUndefined();
+    const token = beginAnalyticsHandoff(
+      {
+        ...params,
+        utm_content: 'deploy-deepseek-guide',
+        utm_term: 'deepseek',
+        landing_page: '/blog/deploy-deepseek-guide'
+      },
+      binding.id,
+      cookie(),
+      origin
+    )!;
+    const approved = approveAnalyticsHandoff(token, binding, uid, cookie(), origin)!;
+    expect(approved.context.source).toMatchObject({
+      utm_content: 'deploy-deepseek-guide',
+      utm_term: 'deepseek',
+      landing_page: '/blog/deploy-deepseek-guide'
+    });
+    expect(redeemAnalyticsHandoff(approved.token, binding, uid, origin)?.source).toMatchObject({
+      utm_content: 'deploy-deepseek-guide',
+      utm_term: 'deepseek',
+      landing_page: '/blog/deploy-deepseek-guide'
+    });
+  });
+  it.each([
+    'user@example.com',
+    'drive:123456789',
+    'tel:123456789',
+    'https://example.com/private',
+    'line\nbreak',
+    'x'.repeat(129)
+  ])('drops unsafe supplemental metadata %# without dropping the handoff', (unsafe) => {
+    const token = beginAnalyticsHandoff(
+      { ...params, utm_content: unsafe },
+      binding.id,
+      cookie(),
+      origin
+    )!;
+    const approved = approveAnalyticsHandoff(token, binding, uid, cookie(), origin)!;
+    expect(approved.context.source).not.toHaveProperty('utm_content');
+    expect(redeemAnalyticsHandoff(approved.token, binding, uid, origin)?.subject_id).toBe(uid);
+  });
+  it.each([
+    '/download?email=user@example.com',
+    '/download#token',
+    '//attacker.example/path',
+    '/safe%253Fquery%253Dsecret',
+    '/safe%252F%252Fattacker.example',
+    '/call%252F1234567890',
+    '/bad%path',
+    '/blog/%0Asecret',
+    '/blog/%00secret',
+    '/blog/%C2%85secret',
+    '/blog/%25250Asecret',
+    '/blog/%255Csecret'
+  ])('rejects unsafe or repeatedly encoded landing paths %s', (landingPage) => {
+    expect(analyticsSourceFromParams({ landing_page: landingPage })).toBeUndefined();
+  });
+  it('rejects URL-shaped core registration labels', () => {
+    expect(
+      registrationSourceFromParams({
+        utm_source: 'www.evil.test/private',
+        utm_medium: 'evil.test?secret=1'
+      })
+    ).toBeUndefined();
+  });
+  it.each(['www.google.com', 'www.baidu.com', 'chatgpt.com', 'search.brave.com'])(
+    'keeps official organic referrer hostnames %s',
+    (value) => {
+      expect(registrationSourceFromParams({ utm_source: value, utm_medium: 'organic' })).toEqual({
+        source: value,
+        medium: 'organic'
+      });
+    }
+  );
+  it.each(['google.com.evil.test', 'evil.test', 'www.google.com/private'])(
+    'rejects unapproved hostname-shaped sources %s',
+    (value) => {
+      expect(registrationSourceFromParams({ utm_source: value, utm_medium: 'organic' })).toEqual({
+        medium: 'organic'
+      });
+    }
+  );
+  it.each(['zeabur-alt-20261207', 'v1-20261207', '2026-12-07', '2026/12/07', 'release-2026.12.07'])(
+    'keeps explicit date creative tags %s',
+    (value) => {
+      expect(analyticsSourceFromParams({ utm_content: value })).toEqual({ utm_content: value });
+      expect(analyticsSourceFromParams({ landing_page: `/blog/${value}-release` })).toEqual({
+        landing_page: `/blog/${value}-release`
+      });
+      expect(registrationSourceFromParams({ utm_source: value })).toEqual({ source: value });
+    }
+  );
   it('uses a host-only HttpOnly request Cookie and expires it on decision', () => {
     const header = analyticsCookieHeader(binding.id, requestToken(), origin);
     expect(header).toContain(
