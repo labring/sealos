@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { sign } from 'jsonwebtoken';
 vi.mock('@/services/backend/db/init', () => ({
-  globalPrisma: { desktopLoginRecord: { upsert: vi.fn() }, oAuthClient: { findUnique: vi.fn() } }
+  globalPrisma: {
+    desktopLoginRecord: { createMany: vi.fn(), update: vi.fn() },
+    oAuthClient: { findUnique: vi.fn() }
+  }
 }));
 vi.mock('@/services/backend/activity/rewards', () => ({ checkAndGrantUserRewards: vi.fn() }));
 import handler from '@/pages/api/account/desktop/reportClientLogin';
@@ -60,7 +63,7 @@ describe('Desktop login facts require authenticated official OAuth client creden
       }
     };
     vi.mocked(globalPrisma.oAuthClient.findUnique).mockResolvedValue(registered() as any);
-    vi.mocked(globalPrisma.desktopLoginRecord.upsert).mockResolvedValue({} as any);
+    vi.mocked(globalPrisma.desktopLoginRecord.createMany).mockResolvedValue({ count: 1 });
     vi.mocked(checkAndGrantUserRewards).mockResolvedValue(undefined);
   });
   it.each([
@@ -113,37 +116,65 @@ describe('Desktop login facts require authenticated official OAuth client creden
       (await report(token, { authSource: 'oauth2_device_grant', client_id: DEVICE })).code
     ).toBe(401);
     expect(globalPrisma.oAuthClient.findUnique).not.toHaveBeenCalled();
-    expect(globalPrisma.desktopLoginRecord.upsert).not.toHaveBeenCalled();
+    expect(globalPrisma.desktopLoginRecord.createMany).not.toHaveBeenCalled();
     expect(checkAndGrantUserRewards).not.toHaveBeenCalled();
   });
   it.each([DEVICE, CODE])('accepts signed and registered official client %s', async (clientId) => {
     vi.mocked(globalPrisma.oAuthClient.findUnique).mockResolvedValue(registered(clientId) as any);
     expect(
-      (
-        await report(access(clientId), {
-          clientVersion: '0.9.13',
-          authSource: 'forged',
-          userUid: 'someone-else'
-        })
-      ).code
-    ).toBe(200);
+      await report(access(clientId), {
+        clientVersion: '0.9.13',
+        authSource: 'forged',
+        userUid: 'someone-else'
+      })
+    ).toEqual({ code: 200, message: '', data: { firstReport: true } });
     expect(globalPrisma.oAuthClient.findUnique).toHaveBeenCalledWith({ where: { clientId } });
-    expect(globalPrisma.desktopLoginRecord.upsert).toHaveBeenCalledWith({
-      where: { userUid: user.sub },
-      create: {
+    expect(globalPrisma.desktopLoginRecord.createMany).toHaveBeenCalledWith({
+      data: {
         userUid: user.sub,
         clientVersion: '0.9.13',
         authSource: `oauth2_client:${clientId}`,
         firstSeenAt: expect.any(Date),
         lastSeenAt: expect.any(Date)
       },
-      update: {
-        clientVersion: '0.9.13',
-        authSource: `oauth2_client:${clientId}`,
-        lastSeenAt: expect.any(Date)
-      }
+      skipDuplicates: true
     });
     expect(checkAndGrantUserRewards).toHaveBeenCalledExactlyOnceWith(user.sub);
+  });
+  it.each(['createMany', 'update'] as const)(
+    'keeps the report error response and skips rewards when %s fails',
+    async (operation) => {
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+      if (operation === 'update') {
+        vi.mocked(globalPrisma.desktopLoginRecord.createMany).mockResolvedValue({ count: 0 });
+      }
+      vi.mocked(globalPrisma.desktopLoginRecord[operation]).mockRejectedValue(
+        new Error('write failed')
+      );
+      try {
+        expect(await report(access())).toEqual({
+          code: 500,
+          message: 'Internal server error',
+          data: null
+        });
+        expect(checkAndGrantUserRewards).not.toHaveBeenCalled();
+      } finally {
+        log.mockRestore();
+      }
+    }
+  );
+  it('returns the first report signal even if the reward check fails', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(checkAndGrantUserRewards).mockRejectedValue(new Error('reward check failed'));
+    try {
+      expect(await report(access())).toEqual({
+        code: 200,
+        message: '',
+        data: { firstReport: true }
+      });
+    } finally {
+      log.mockRestore();
+    }
   });
   it.each(['missing-client', 'confidential', 'wrong-grant', 'wrong-redirect'])(
     'rejects official ID with %s registration',
@@ -162,7 +193,7 @@ describe('Desktop login facts require authenticated official OAuth client creden
             }) as any
       );
       expect((await report(access(CODE))).code).toBe(401);
-      expect(globalPrisma.desktopLoginRecord.upsert).not.toHaveBeenCalled();
+      expect(globalPrisma.desktopLoginRecord.createMany).not.toHaveBeenCalled();
       expect(checkAndGrantUserRewards).not.toHaveBeenCalled();
     }
   );

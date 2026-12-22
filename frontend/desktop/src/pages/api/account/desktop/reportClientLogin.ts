@@ -28,10 +28,9 @@ const DESKTOP_OAUTH_CLIENTS: Readonly<
 
 /**
  * Reports a desktop-client login fact (verified via an official OAuth access token):
- * upserts a DesktopLoginRecord (the userUid primary key makes it naturally
- * idempotent — repeat reports only refresh lastSeenAt), then triggers the
- * eligibility check. The login fact is independent of activity availability (the
- * audit fact is always recorded); reward granting has its own internal gate.
+ * Only the report that inserts the per-user record returns `firstReport`.
+ * Repeat reports refresh the existing record. The report is independent of
+ * activity availability; reward granting has its own internal gate.
  */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'POST') {
@@ -68,11 +67,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const authSource = `oauth2_client:${payload.client_id}`;
 
     const now = new Date();
-    await globalPrisma.desktopLoginRecord.upsert({
-      where: { userUid },
-      create: { userUid, clientVersion, authSource, firstSeenAt: now, lastSeenAt: now },
-      update: { lastSeenAt: now, clientVersion, authSource }
+    const metadata = { lastSeenAt: now, clientVersion, authSource };
+    const { count } = await globalPrisma.desktopLoginRecord.createMany({
+      data: { userUid, firstSeenAt: now, ...metadata },
+      skipDuplicates: true
     });
+    if (count === 0) {
+      await globalPrisma.desktopLoginRecord.update({ where: { userUid }, data: metadata });
+    }
 
     // Reward failures are only logged and must never affect the login flow
     try {
@@ -81,7 +83,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       console.error('reportClientLogin: checkAndGrantUserRewards failed', { userUid, error });
     }
 
-    return jsonRes(res, { code: 200, data: {} });
+    return jsonRes(res, { code: 200, data: count === 1 ? { firstReport: true } : {} });
   } catch (error) {
     console.error('reportClientLogin error:', error);
     return jsonRes(res, { code: 500, message: 'Internal server error' });
